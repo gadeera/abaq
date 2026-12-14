@@ -2,8 +2,13 @@ const express = require("express");
 const Stripe = require("stripe");
 const path = require("path");
 
-// 🔑 Replace with your Stripe SECRET key from https://dashboard.stripe.com/apikeys
-const stripe = Stripe("sk_test_51THLEbCJ6nAArKJnhHXGhcnby7tShRmYiiEhe6qZrSKlriCSzTfGGqIHaSZUPnR2D34Uid0FO4HEoL3h5Glxn3dy00oH51fFXJ");
+// The Stripe secret key comes from the STRIPE_SECRET_KEY environment variable.
+// Never write it in this file: the repository is public.
+if (!process.env.STRIPE_SECRET_KEY) {
+  console.error("Set the STRIPE_SECRET_KEY environment variable before starting the server.");
+  process.exit(1);
+}
+const stripe = Stripe(process.env.STRIPE_SECRET_KEY);
 
 const app = express();
 app.use(express.json());

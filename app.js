@@ -22,10 +22,13 @@ function getStock(id) {
   return stockCache[id] ?? 0;
 }
 
+// Customers can only lower stock, through a database function
+// (see supabase/admin-security.sql). Only the admin can set stock directly.
 async function deductStock(id, qty) {
-  const newQty = Math.max(0, getStock(id) - qty);
-  stockCache[id] = newQty;
-  await _supabase.from("stock").update({ qty: newQty }).eq("product_id", id);
+  stockCache[id] = Math.max(0, getStock(id) - qty);
+  const { data, error } = await _supabase.rpc("deduct_stock", { p_product_id: id, p_qty: qty });
+  if (error) console.error("Stock update error:", error);
+  else if (typeof data === "number") stockCache[id] = data;
 }
 
 // ── STATE ────────────────────────────────────────────────

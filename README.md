@@ -70,6 +70,8 @@ Create a `stock` table in Supabase with columns:
 - `product_id` (int4)
 - `qty` (int4)
 
+Then run `supabase/admin-security.sql` in the Supabase SQL Editor. It lets anyone read stock, lets customers only lower it when they order, and lets only admins set it. The admin page (`admin.html`) signs in with Supabase Auth; add your admin user as described at the top of that file.
+
 ### 3. Open locally
 Just open `index.html` in your browser — no build step needed.
 

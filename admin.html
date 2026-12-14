@@ -105,8 +105,9 @@
 <div id="loginScreen" class="login-screen">
   <img src="images/logo.jpeg" alt="Abaq" style="width:72px;height:72px;object-fit:cover;border-radius:50%;margin-bottom:16px;" />
   <h2>لوحة الإدارة</h2>
-  <input type="password" id="adminPass" placeholder="كلمة المرور" />
-  <button class="btn-primary" onclick="checkPassword()">دخول</button>
+  <input type="email" id="adminEmail" placeholder="البريد الإلكتروني" autocomplete="username" />
+  <input type="password" id="adminPass" placeholder="كلمة المرور" autocomplete="current-password" />
+  <button class="btn-primary" id="loginBtn" onclick="login()">دخول</button>
   <div class="login-error" id="loginError"></div>
 </div>
 
@@ -114,7 +115,10 @@
   <div class="admin-wrap">
     <div class="admin-header">
       <h1>إدارة المخزون</h1>
-      <a href="index.html" class="btn-primary" style="font-size:.85rem;padding:8px 16px;">العودة للمتجر</a>
+      <div>
+        <a href="index.html" class="btn-primary" style="font-size:.85rem;padding:8px 16px;">العودة للمتجر</a>
+        <button class="btn-primary" onclick="logout()" style="font-size:.85rem;padding:8px 16px;">تسجيل الخروج</button>
+      </div>
     </div>
     <div id="stockList"></div>
   </div>
@@ -122,36 +126,79 @@
 
 <div class="toast" id="toast"></div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="supabase-client.js"></script>
 <script src="products-data.js"></script>
 <script>
-  // 🔑 Change this password
-  const ADMIN_PASSWORD = "abaq2026";
+  // Sign-in uses Supabase Auth: no password is stored in this file.
+  // Only users listed in the "admins" table can change stock (see supabase/admin-security.sql).
+  let stockCache = {};
 
-  function checkPassword() {
-    const pass = document.getElementById("adminPass").value;
-    if (pass === ADMIN_PASSWORD) {
-      document.getElementById("loginScreen").style.display = "none";
-      document.getElementById("adminPanel").style.display = "block";
-      renderStockList();
-    } else {
-      document.getElementById("loginError").textContent = "كلمة المرور غير صحيحة";
-    }
+  function showError(msg) {
+    document.getElementById("loginError").textContent = msg;
   }
 
-  document.getElementById("adminPass").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") checkPassword();
-  });
+  async function login() {
+    const email = document.getElementById("adminEmail").value.trim();
+    const password = document.getElementById("adminPass").value;
+    if (!email || !password) { showError("أدخل البريد الإلكتروني وكلمة المرور"); return; }
+    const btn = document.getElementById("loginBtn");
+    btn.disabled = true;
+    const { error } = await _supabase.auth.signInWithPassword({ email, password });
+    btn.disabled = false;
+    document.getElementById("adminPass").value = "";
+    if (error) { showError("البريد الإلكتروني أو كلمة المرور غير صحيحة"); return; }
+    await openPanel();
+  }
+
+  async function logout() {
+    await _supabase.auth.signOut();
+    document.getElementById("adminPanel").style.display = "none";
+    document.getElementById("loginScreen").style.display = "";
+  }
+
+  async function openPanel() {
+    const { data: isAdmin, error } = await _supabase.rpc("is_admin");
+    if (error || !isAdmin) {
+      await _supabase.auth.signOut();
+      showError("هذا الحساب لا يملك صلاحية الإدارة");
+      return;
+    }
+    showError("");
+    document.getElementById("loginScreen").style.display = "none";
+    document.getElementById("adminPanel").style.display = "block";
+    await loadStock();
+    renderStockList();
+  }
+
+  ["adminEmail", "adminPass"].forEach((id) =>
+    document.getElementById(id).addEventListener("keydown", (e) => {
+      if (e.key === "Enter") login();
+    })
+  );
+
+  // Stay signed in after a page reload.
+  _supabase.auth.getSession().then(({ data }) => { if (data.session) openPanel(); });
+
+  async function loadStock() {
+    const { data, error } = await _supabase.from("stock").select("product_id, qty");
+    stockCache = {};
+    if (error) { showToast("تعذر تحميل المخزون"); return; }
+    data.forEach((row) => { stockCache[row.product_id] = row.qty; });
+  }
 
   function getStock(id) {
-    const overrides = JSON.parse(localStorage.getItem("abaq_stock") || "{}");
+    if (stockCache[id] !== undefined) return stockCache[id];
     const product = products.find((p) => p.id === id);
-    return overrides[id] !== undefined ? overrides[id] : (product ? product.stock : 0);
+    return product ? (product.stock ?? 0) : 0;
   }
 
-  function setStock(id, qty) {
-    const overrides = JSON.parse(localStorage.getItem("abaq_stock") || "{}");
-    overrides[id] = qty;
-    localStorage.setItem("abaq_stock", JSON.stringify(overrides));
+  async function setStock(id, qty) {
+    const { error } = await _supabase
+      .from("stock")
+      .upsert({ product_id: id, qty }, { onConflict: "product_id" });
+    if (!error) stockCache[id] = qty;
+    return !error;
   }
 
   function renderStockList() {
@@ -175,12 +222,12 @@
     }).join("");
   }
 
-  function updateStock(id) {
+  async function updateStock(id) {
     const input = document.getElementById(`stockInput-${id}`);
     const qty = Math.max(0, parseInt(input.value) || 0);
-    setStock(id, qty);
+    const ok = await setStock(id, qty);
     renderStockList();
-    showToast("تم تحديث المخزون");
+    showToast(ok ? "تم تحديث المخزون" : "لم يتم الحفظ: تحقق من الصلاحيات");
   }
 
   let toastTimer;
